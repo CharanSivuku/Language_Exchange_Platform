@@ -32,9 +32,9 @@ const PageLoader = () => {
 
   const getStatusMessage = () => {
     if (seconds < 3) return "Connecting to secure network...";
-    if (seconds < 8) return "Waking up server on open...";
+    if (seconds < 8) return "Connecting to cloud server and database...";
     if (seconds < 16) return "Initializing WebSockets & active partner lounges...";
-    return "Almost ready! Waking server on open (~30–45s)...";
+    return "Almost ready! Finalizing live session...";
   };
 
   return (
