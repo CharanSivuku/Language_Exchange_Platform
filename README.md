@@ -1,7 +1,5 @@
 # Verba — Language Exchange Platform
 
-![Verba Preview](frontend/public/screenshot-for-readme.png)
-
 A full-stack language exchange platform where learners connect with native speakers to practice languages through **real-time chat**, **1-on-1 & group video calls**, and **live random matchmaking**.
 
 **Live Demo:** https://verba-eeyc.onrender.com  
