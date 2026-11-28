@@ -117,15 +117,7 @@ async function seed() {
     if (!existing) {
       const created = await User.create(learner);
       console.log(`Created learner: ${created.fullName} (${created.email})`);
-      try {
-        await upsertStreamUser({
-          id: created._id.toString(),
-          name: created.fullName,
-          image: created.profilePic,
-        });
-      } catch (streamErr) {
-        console.log(`Stream sync note: ${streamErr.message}`);
-      }
+      await upsertStreamUser(created);
     } else {
       console.log(`User ${learner.email} already exists.`);
     }

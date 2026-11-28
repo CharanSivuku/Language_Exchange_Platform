@@ -5,7 +5,6 @@ import {
   getFriendRequests,
   getMyFriends,
   getOutgoingFriendReqs,
-  getPlatformStats,
   getRecommendedUsers,
   rejectFriendRequest,
   removeFriend,
@@ -15,10 +14,8 @@ import {
 
 const router = express.Router();
 
-// apply auth middleware to all routes
 router.use(protectRoute);
 
-router.get("/stats", getPlatformStats);
 router.get("/", getRecommendedUsers);
 router.get("/friends", getMyFriends);
 router.delete("/friends/:id", removeFriend);

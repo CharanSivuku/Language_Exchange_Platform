@@ -1,16 +1,9 @@
 import { io } from "socket.io-client";
 
-const SOCKET_URL =
-  import.meta.env.MODE === "development" ? "http://localhost:5001" : window.location.origin;
+const SOCKET_URL = import.meta.env.MODE === "development" ? "http://localhost:5001" : window.location.origin;
 
-let socket = null;
-
-export const getSocket = () => {
-  if (!socket) {
-    socket = io(SOCKET_URL, {
-      withCredentials: true,
-      autoConnect: false,
-    });
-  }
-  return socket;
-};
+// One shared connection for the whole app. The server authenticates it with the JWT cookie.
+export const socket = io(SOCKET_URL, {
+  withCredentials: true,
+  autoConnect: false,
+});

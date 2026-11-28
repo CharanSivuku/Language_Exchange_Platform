@@ -1,522 +1,215 @@
-import { useState, useEffect, useRef, useCallback } from "react";
-import useAuthUser from "../hooks/useAuthUser";
+import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { getPlatformStats, getStreamToken, sendFriendRequest } from "../lib/api";
-import { getSocket } from "../lib/socket";
-import { LANGUAGES } from "../constants";
-import { getLanguageFlag } from "../components/FriendCard";
-import { getRandomIcebreaker } from "../constants/icebreakers";
-import { capitialize } from "../lib/utils";
-import usePageTitle from "../hooks/usePageTitle";
-
-import {
-  StreamVideo,
-  StreamVideoClient,
-  StreamCall,
-  CallControls,
-  SpeakerLayout,
-  StreamTheme,
-} from "@stream-io/video-react-sdk";
-import "@stream-io/video-react-sdk/dist/css/styles.css";
-
-import {
-  CheckIcon,
-  CompassIcon,
-  FastForwardIcon,
-  LightbulbIcon,
-  PhoneOffIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  UserPlusIcon,
-} from "lucide-react";
 import toast from "react-hot-toast";
+import { CompassIcon, RefreshCwIcon, SkipForwardIcon, UserPlusIcon, XIcon } from "lucide-react";
 
-const FALLBACK_STREAM_KEY = "eqzs86utatrh";
-const STREAM_API_KEY = import.meta.env.VITE_STREAM_API_KEY || FALLBACK_STREAM_KEY;
+import VideoCall from "../components/VideoCall";
+import UserAvatar from "../components/UserAvatar";
+import LanguageBadges from "../components/LanguageBadges";
+import useAuthUser from "../hooks/useAuthUser";
+import usePageTitle from "../hooks/usePageTitle";
+import usePartnerRequests from "../hooks/usePartnerRequests";
+import useVideoCall from "../hooks/useVideoCall";
+import { getUserFriends } from "../lib/api";
+import { socket } from "../lib/socket";
+import { capitalize } from "../lib/utils";
+import { CONVERSATION_PROMPTS, LANGUAGES } from "../constants";
+
+const randomPrompt = (current) => {
+  const options = CONVERSATION_PROMPTS.filter((p) => p !== current);
+  return options[Math.floor(Math.random() * options.length)];
+};
+
+const formatTime = (seconds) =>
+  `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
 
 const RandomMatchPage = () => {
-  usePageTitle("Find a Partner — Instant Conversation Lounge");
-
+  usePageTitle("Random match");
   const { authUser } = useAuthUser();
-  const socketRef = useRef(null);
+  const { pendingIds, sendRequest } = usePartnerRequests();
+  const { data: friends = [] } = useQuery({ queryKey: ["friends"], queryFn: getUserFriends });
 
-  // Matchmaking states
-  const [selectedLanguage, setSelectedLanguage] = useState(
-    authUser?.learningLanguage || "any"
-  );
-  const [isSearching, setIsSearching] = useState(false);
-  const [queueInfo, setQueueInfo] = useState(null);
-  const [matchData, setMatchData] = useState(null); // { roomId, partner, role }
-  const [friendRequestSent, setFriendRequestSent] = useState(false);
+  const [language, setLanguage] = useState(authUser.learningLanguage || "any");
+  const [status, setStatus] = useState("idle"); // idle | searching | matched
+  const [match, setMatch] = useState(null); // { roomId, partner }
+  const [prompt, setPrompt] = useState(() => randomPrompt());
+  const [seconds, setSeconds] = useState(0);
 
-  // Call states
-  const [videoClient, setVideoClient] = useState(null);
-  const [callInstance, setCallInstance] = useState(null);
-  const [isCallConnecting, setIsCallConnecting] = useState(false);
-  const videoClientRef = useRef(null);
-  const callInstanceRef = useRef(null);
+  const video = useVideoCall(match?.roomId, authUser);
 
-  const cleanupCall = useCallback(() => {
-    if (callInstanceRef.current) {
-      callInstanceRef.current.leave().catch(() => {});
-      callInstanceRef.current = null;
-      setCallInstance(null);
-    }
-    if (videoClientRef.current) {
-      videoClientRef.current.disconnectUser().catch(() => {});
-      videoClientRef.current = null;
-      setVideoClient(null);
-    }
-  }, []);
-
-  // Learning tools states
-  const [icebreaker, setIcebreaker] = useState(getRandomIcebreaker());
-  const [timerSeconds, setTimerSeconds] = useState(0);
-
-  // Fetch Stream Token
-  const { data: tokenData } = useQuery({
-    queryKey: ["streamToken"],
-    queryFn: getStreamToken,
-    enabled: !!authUser,
-    staleTime: 60000,
-  });
-
-  // Fetch real platform stats from MongoDB
-  const { data: platformStats } = useQuery({
-    queryKey: ["platformStats"],
-    queryFn: getPlatformStats,
-    staleTime: 10000,
-  });
-
-  // Socket setup & listeners
+  // Matchmaking socket events
   useEffect(() => {
-    const socket = getSocket();
-    socketRef.current = socket;
+    const onFound = (data) => {
+      setMatch(data);
+      setStatus("matched");
+      setSeconds(0);
+      setPrompt((p) => randomPrompt(p));
+    };
+    const onPartnerLeft = () => {
+      toast("Your partner left the call");
+      setMatch(null);
+      setStatus("idle");
+    };
 
-    if (!socket.connected) {
-      socket.connect();
-    }
-
-    socket.on("waiting_for_partner", (info) => {
-      setIsSearching(true);
-      setQueueInfo(info);
-    });
-
-    socket.on("match_found", (data) => {
-      setIsSearching(false);
-      setMatchData(data);
-      setFriendRequestSent(false);
-      setTimerSeconds(0);
-      setIcebreaker(getRandomIcebreaker());
-      toast.success(`You matched with ${data.partner.fullName}!`, {
-        icon: "🎉",
-      });
-    });
-
-    socket.on("partner_left", () => {
-      toast("Partner has left the conversation.", { icon: "👋" });
-      cleanupCall();
-      setMatchData(null);
-    });
-
-    socket.on("search_cancelled", () => {
-      setIsSearching(false);
-      setQueueInfo(null);
-    });
+    socket.on("match:found", onFound);
+    socket.on("match:partner_left", onPartnerLeft);
 
     return () => {
-      socket.off("waiting_for_partner");
-      socket.off("match_found");
-      socket.off("partner_left");
-      socket.off("search_cancelled");
+      socket.off("match:found", onFound);
+      socket.off("match:partner_left", onPartnerLeft);
+      // Leaving the page cancels the search / ends the match.
+      socket.emit("match:cancel");
+      socket.emit("match:leave");
     };
-  }, [cleanupCall]);
+  }, []);
 
   // Call timer
   useEffect(() => {
-    let interval = null;
-    if (matchData) {
-      interval = setInterval(() => {
-        setTimerSeconds((prev) => prev + 1);
-      }, 1000);
-    } else {
-      setTimerSeconds(0);
-    }
-    return () => clearInterval(interval);
-  }, [matchData]);
+    if (status !== "matched") return;
+    const id = setInterval(() => setSeconds((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [status]);
 
-  // Initialize Stream Video Call when matchData arrives
-  useEffect(() => {
-    if (!matchData?.roomId || !tokenData?.token || !authUser) return;
-
-    let mounted = true;
-    const startCall = async () => {
-      try {
-        setIsCallConnecting(true);
-
-        const apiKey = tokenData.apiKey || STREAM_API_KEY || FALLBACK_STREAM_KEY;
-
-        const client = new StreamVideoClient({
-          apiKey,
-          user: {
-            id: authUser._id.toString(),
-            name: authUser.fullName,
-            image: authUser.profilePic || "",
-          },
-          token: tokenData.token,
-        });
-
-        const call = client.call("default", matchData.roomId);
-        await call.join({ create: true });
-
-        // Explicitly enable camera and microphone so partner sees video stream
-        try {
-          await call.camera.enable();
-        } catch (camErr) {
-          console.warn("Could not enable camera:", camErr);
-        }
-
-        try {
-          await call.microphone.enable();
-        } catch (micErr) {
-          console.warn("Could not enable microphone:", micErr);
-        }
-
-        callInstanceRef.current = call;
-        videoClientRef.current = client;
-
-        if (mounted) {
-          setVideoClient(client);
-          setCallInstance(call);
-        }
-      } catch (err) {
-        console.error("Error joining matched call:", err);
-        toast.error("Could not connect to video stream. Try skipping.");
-      } finally {
-        if (mounted) setIsCallConnecting(false);
-      }
-    };
-
-    startCall();
-
-    return () => {
-      mounted = false;
-      cleanupCall();
-    };
-  }, [matchData, tokenData, authUser, cleanupCall]);
-
-  const handleStartSearch = () => {
-    if (!socketRef.current || !authUser) return;
-    setIsSearching(true);
-    socketRef.current.emit("find_match", {
-      user: authUser,
-      practiceLanguage: selectedLanguage,
-    });
+  const startSearch = () => {
+    setStatus("searching");
+    socket.emit("match:find", { practiceLanguage: language });
   };
 
-  const handleCancelSearch = () => {
-    if (!socketRef.current) return;
-    socketRef.current.emit("cancel_search");
-    setIsSearching(false);
+  const cancelSearch = () => {
+    socket.emit("match:cancel");
+    setStatus("idle");
   };
 
-  const handleSkipPartner = () => {
-    if (socketRef.current) {
-      socketRef.current.emit("skip_partner");
-    }
-    cleanupCall();
-    setMatchData(null);
-    toast("Finding next partner...", { icon: "⚡" });
-    setTimeout(() => {
-      handleStartSearch();
-    }, 300);
+  const leaveMatch = () => {
+    socket.emit("match:leave");
+    setMatch(null);
+    setStatus("idle");
   };
 
-  const handleLeaveCall = () => {
-    if (socketRef.current) {
-      socketRef.current.emit("skip_partner");
-    }
-    cleanupCall();
-    setMatchData(null);
-    setIsSearching(false);
+  const nextPartner = () => {
+    leaveMatch();
+    startSearch();
   };
 
-  const handleSendFriendRequest = async () => {
-    if (!matchData?.partner?._id || friendRequestSent) return;
-    try {
-      await sendFriendRequest(matchData.partner._id);
-      setFriendRequestSent(true);
-      toast.success(`Invitation sent to ${matchData.partner.fullName}!`);
-    } catch (err) {
-      toast.error(err.response?.data?.message || "Could not send invitation");
-    }
-  };
+  if (status === "matched" && match) {
+    const { partner } = match;
+    const isFriend = friends.some((f) => f._id === partner._id);
+    const requestSent = pendingIds.has(partner._id);
 
-  const formatTimer = (seconds) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  };
+    return (
+      <div className="h-[calc(100vh-3.5rem)] flex flex-col lg:flex-row">
+        <div data-theme="verba" className="flex-1 min-h-0 bg-base-100">
+          {video.status === "joined" ? (
+            <VideoCall client={video.client} call={video.call} onLeave={leaveMatch} />
+          ) : video.status === "error" ? (
+            <div className="h-full flex flex-col items-center justify-center gap-3 text-center p-4">
+              <p className="text-sm">{video.error}</p>
+              <button className="btn btn-primary btn-sm" onClick={video.retry}>
+                Try again
+              </button>
+            </div>
+          ) : (
+            <div className="h-full flex items-center justify-center">
+              <span className="loading loading-spinner loading-lg text-primary" />
+            </div>
+          )}
+        </div>
+
+        <aside className="lg:w-80 shrink-0 border-t lg:border-t-0 lg:border-l border-base-300 p-4 space-y-4 overflow-y-auto">
+          <div className="flex items-center gap-3">
+            <UserAvatar user={partner} size="lg" />
+            <div className="min-w-0">
+              <p className="font-semibold truncate">{partner.fullName}</p>
+              <p className="text-xs opacity-60">{partner.location}</p>
+            </div>
+            <span className="ml-auto font-mono text-sm opacity-70">{formatTime(seconds)}</span>
+          </div>
+          <LanguageBadges user={partner} />
+
+          <div className="rounded-box bg-base-200 border border-base-300 p-3 space-y-2">
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-medium uppercase opacity-60">Conversation prompt</span>
+              <button
+                className="btn btn-ghost btn-xs btn-square"
+                onClick={() => setPrompt((p) => randomPrompt(p))}
+                aria-label="New prompt"
+              >
+                <RefreshCwIcon className="size-3" />
+              </button>
+            </div>
+            <p className="text-sm">{prompt}</p>
+          </div>
+
+          <div className="grid gap-2">
+            {!isFriend && (
+              <button
+                className="btn btn-outline btn-sm"
+                onClick={() => sendRequest(partner._id)}
+                disabled={requestSent}
+              >
+                <UserPlusIcon className="size-4" />
+                {requestSent ? "Request sent" : "Send partner request"}
+              </button>
+            )}
+            <button className="btn btn-primary btn-sm" onClick={nextPartner}>
+              <SkipForwardIcon className="size-4" />
+              Next partner
+            </button>
+            <button className="btn btn-ghost btn-sm" onClick={leaveMatch}>
+              <XIcon className="size-4" />
+              End
+            </button>
+          </div>
+        </aside>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-[calc(100vh-4rem)] p-4 sm:p-6 lg:p-8 flex flex-col justify-center items-center bg-base-100 text-base-content transition-colors duration-200 select-none">
-      {/* 1. ACTIVE CONVERSATION / CALL VIEW */}
-      {matchData && (
-        <div className="w-full max-w-5xl mx-auto space-y-4 animate-fadeIn">
-          {/* TOP CONTROLS & PARTNER BAR */}
-          <div className="p-4 rounded-2xl bg-base-200 border border-base-300 text-base-content shadow-md">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              {/* Partner Profile */}
-              <div className="flex items-center gap-3">
-                <div className="size-11 rounded-full overflow-hidden border border-base-content/20 bg-base-300 shrink-0 shadow-xs">
-                  <img
-                    src={matchData.partner.profilePic}
-                    alt={matchData.partner.fullName}
-                    className="w-full h-full object-cover"
-                  />
-                </div>
-                <div>
-                  <h3 className="font-bold text-sm text-base-content flex items-center gap-2">
-                    {matchData.partner.fullName}
-                    <span className="size-2 rounded-full bg-[#22C55E]" />
-                  </h3>
-                  <p className="text-xs text-base-content/60 mt-0.5">
-                    {getLanguageFlag(matchData.partner.nativeLanguage)} Native {capitialize(matchData.partner.nativeLanguage || "N/A")} • Learning {capitialize(matchData.partner.learningLanguage || "N/A")}
-                  </p>
-                </div>
-              </div>
+    <div className="max-w-xl mx-auto p-4 sm:p-6 space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold">Random match</h1>
+        <p className="text-sm opacity-70">
+          Get paired with an online learner for a video call. Native speakers of the language you pick are
+          preferred, especially if they want to learn {capitalize(authUser.nativeLanguage)}.
+        </p>
+      </div>
 
-              {/* Timer */}
-              <div className="text-center font-mono text-sm font-bold text-base-content bg-base-300 px-3.5 py-1.5 rounded-xl border border-base-content/10 shadow-xs">
-                {formatTimer(timerSeconds)}
-              </div>
-
-              {/* Actions: Connect, Next Partner, Leave */}
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleSendFriendRequest}
-                  disabled={friendRequestSent}
-                  className={`btn btn-sm rounded-xl text-xs font-semibold ${
-                    friendRequestSent
-                      ? "btn-ghost border border-base-300 text-base-content/60"
-                      : "btn-primary shadow-xs"
-                  }`}
-                >
-                  {friendRequestSent ? (
-                    <>
-                      <CheckIcon className="size-3.5" />
-                      <span>Connected</span>
-                    </>
-                  ) : (
-                    <>
-                      <UserPlusIcon className="size-3.5" />
-                      <span>Add Partner</span>
-                    </>
-                  )}
-                </button>
-
-                <button
-                  onClick={handleSkipPartner}
-                  className="btn btn-sm btn-outline rounded-xl text-xs font-semibold hover:btn-primary"
-                  title="Skip to next available partner"
-                >
-                  <FastForwardIcon className="size-3.5" />
-                  <span>Next partner →</span>
-                </button>
-
-                <button
-                  onClick={handleLeaveCall}
-                  className="btn btn-sm btn-circle btn-error text-error-content shadow-xs"
-                  title="End conversation"
-                >
-                  <PhoneOffIcon className="size-4" />
-                </button>
-              </div>
+      <div className="card bg-base-200 border border-base-300">
+        <div className="card-body gap-4">
+          {status === "searching" ? (
+            <div className="flex flex-col items-center gap-3 py-6 text-center">
+              <span className="loading loading-dots loading-lg text-primary" />
+              <p className="font-medium">Looking for a partner...</p>
+              <p className="text-sm opacity-70">This can take a while if few people are online.</p>
+              <button className="btn btn-ghost btn-sm" onClick={cancelSearch}>
+                Cancel
+              </button>
             </div>
-          </div>
-
-          {/* MAIN VIDEO DISPLAY */}
-          <div className="relative rounded-3xl overflow-hidden bg-base-200 border border-base-300 min-h-[460px] flex items-center justify-center shadow-lg">
-            {isCallConnecting ? (
-              <div className="flex flex-col items-center gap-3">
-                <div className="size-8 border-3 border-primary border-t-transparent rounded-full animate-spin" />
-                <p className="text-xs text-base-content/70 font-semibold">Connecting live video stream...</p>
-              </div>
-            ) : videoClient && callInstance ? (
-              <StreamVideo client={videoClient}>
-                <StreamCall call={callInstance}>
-                  <StreamTheme>
-                    <div className="w-full h-full flex flex-col items-center justify-center p-3">
-                      <SpeakerLayout />
-                      <div className="mt-3">
-                        <CallControls onLeave={handleLeaveCall} />
-                      </div>
-                    </div>
-                  </StreamTheme>
-                </StreamCall>
-              </StreamVideo>
-            ) : (
-              <div className="text-center p-8 space-y-3">
-                <p className="text-xs text-base-content/60">
-                  Ready to connect. If camera stream doesn't appear, click Next Partner.
-                </p>
-                <button onClick={handleSkipPartner} className="btn btn-sm btn-primary rounded-xl text-xs">
-                  Next partner →
-                </button>
-              </div>
-            )}
-          </div>
-
-          {/* CONVERSATION TOPIC / ICEBREAKER */}
-          <div className="p-4 rounded-2xl bg-base-200 border border-base-300 flex items-center justify-between gap-3 shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="size-8 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
-                <LightbulbIcon className="size-4" />
-              </div>
-              <div>
-                <p className="text-[10px] uppercase font-bold tracking-wider text-base-content/50">
-                  Conversation Topic & Icebreaker
-                </p>
-                <p className="text-xs sm:text-sm font-semibold text-base-content mt-0.5">
-                  "{icebreaker}"
-                </p>
-              </div>
-            </div>
-            <button
-              onClick={() => setIcebreaker(getRandomIcebreaker())}
-              className="btn btn-xs btn-ghost gap-1.5 text-xs font-semibold text-primary hover:bg-base-300 rounded-lg"
-            >
-              <RefreshCwIcon className="size-3" />
-              <span>New Topic</span>
-            </button>
-          </div>
+          ) : (
+            <>
+              <label className="form-control">
+                <span className="label-text mb-1">Language to practice</span>
+                <select className="select select-bordered" value={language} onChange={(e) => setLanguage(e.target.value)}>
+                  <option value="any">Any language</option>
+                  {LANGUAGES.map((lang) => (
+                    <option key={lang} value={lang.toLowerCase()}>
+                      {lang}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <button className="btn btn-primary" onClick={startSearch}>
+                <CompassIcon className="size-4" />
+                Find a partner
+              </button>
+              <p className="text-xs opacity-60">
+                Your browser will ask for camera and microphone access when the call starts.
+              </p>
+            </>
+          )}
         </div>
-      )}
-
-      {/* 2. SEARCHING / RADAR SCREEN (FULLY THEMED) */}
-      {isSearching && !matchData && (
-        <div className="p-8 sm:p-12 max-w-md w-full text-center space-y-6 rounded-3xl bg-base-200 border border-base-300 shadow-2xl animate-fadeIn">
-          <p className="text-xs font-mono font-bold uppercase tracking-widest text-primary">
-            Matchmaking Lounge
-          </p>
-
-          {/* Radar Animation */}
-          <div className="relative size-28 mx-auto flex items-center justify-center my-3">
-            <div className="absolute inset-0 rounded-full border border-primary/30 animate-ping [animation-duration:2.5s]" />
-            <div className="absolute inset-2 rounded-full border border-primary/20 animate-ping [animation-duration:1.8s]" />
-            <div className="size-16 rounded-full bg-base-300 border border-base-content/15 flex items-center justify-center shadow-inner">
-              <span className="size-3.5 rounded-full bg-primary animate-pulse" />
-            </div>
-          </div>
-
-          <div className="space-y-1.5">
-            <h3 className="text-xl font-extrabold text-base-content">
-              Connecting with someone...
-            </h3>
-            <p className="text-xs text-base-content/60 leading-relaxed">
-              Searching the database for native {selectedLanguage === "any" ? "speakers worldwide" : `${capitialize(selectedLanguage)} speakers`}
-            </p>
-          </div>
-
-          <div className="text-xs font-mono font-bold text-base-content/70 bg-base-300/80 py-2 px-3.5 rounded-xl border border-base-content/10 inline-block shadow-xs">
-            ● {platformStats?.totalLearners ?? 10} learners in database
-          </div>
-
-          <div>
-            <button
-              onClick={handleCancelSearch}
-              className="btn btn-sm btn-ghost border border-base-300 text-xs w-full justify-center rounded-xl hover:bg-base-300"
-            >
-              Cancel Search
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* 3. LOBBY SCREEN (DEFAULT - FULLY THEMED) */}
-      {!isSearching && !matchData && (
-        <div className="relative overflow-hidden p-6 sm:p-10 max-w-lg w-full rounded-3xl bg-base-200 border border-base-300 shadow-2xl space-y-6 text-base-content transition-all duration-200">
-          {/* Subtle Ambient Background Texture */}
-          <div
-            className="absolute inset-0 bg-cover bg-center opacity-5 pointer-events-none"
-            style={{
-              backgroundImage: `url('https://images.unsplash.com/photo-1543269865-cbf427effbad?q=80&w=1200&auto=format&fit=crop')`,
-            }}
-          />
-
-          {/* Header */}
-          <div className="relative z-10 text-center space-y-2">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-primary/10 border border-primary/25 text-primary text-xs font-bold shadow-xs">
-              <SparklesIcon className="size-3.5" />
-              <span>Instant Conversation Lounge</span>
-            </div>
-            <h2 className="text-2xl sm:text-3xl font-extrabold text-base-content tracking-tight">
-              Who do you want to speak with?
-            </h2>
-            <p className="text-xs text-base-content/60 max-w-sm mx-auto leading-relaxed">
-              Pair instantly for 1-on-1 language exchange with someone whose native language matches your goals.
-            </p>
-          </div>
-
-          {/* TARGET LANGUAGE SELECTOR */}
-          <div className="relative z-10 space-y-2">
-            <label className="text-xs font-bold uppercase tracking-wider text-base-content/70 flex items-center justify-between">
-              <span>Choose Target Language</span>
-              <span className="text-[10px] text-primary lowercase font-mono">filter</span>
-            </label>
-            <select
-              value={selectedLanguage}
-              onChange={(e) => setSelectedLanguage(e.target.value)}
-              className="w-full bg-base-300 text-base-content text-sm font-semibold border border-base-300 rounded-2xl px-4 py-3.5 focus:outline-hidden focus:border-primary shadow-xs transition-colors cursor-pointer"
-            >
-              <option value="any">🌍 Any Language (Casual Global Match)</option>
-              {LANGUAGES.map((lang) => (
-                <option key={lang} value={lang.toLowerCase()}>
-                  {lang} — Native speakers
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* YOUR PROFILE SUMMARY */}
-          <div className="relative z-10 p-3.5 bg-base-300/80 rounded-2xl border border-base-content/10 flex items-center justify-between text-xs shadow-xs">
-            <div className="flex items-center gap-3">
-              <div className="size-9 rounded-full overflow-hidden border border-base-content/20 bg-base-200">
-                <img src={authUser?.profilePic} alt={authUser?.fullName} className="w-full h-full object-cover" />
-              </div>
-              <div className="leading-tight">
-                <p className="font-bold text-base-content">{authUser?.fullName}</p>
-                <p className="text-[11px] text-base-content/60 mt-0.5">
-                  Native: {capitialize(authUser?.nativeLanguage || "None")} → Learning: {capitialize(authUser?.learningLanguage || "None")}
-                </p>
-              </div>
-            </div>
-            <span className="text-[11px] text-[#22C55E] flex items-center gap-1.5 font-bold">
-              <span className="size-2 rounded-full bg-[#22C55E] animate-pulse" />
-              Ready
-            </span>
-          </div>
-
-          {/* PRIMARY ACTION */}
-          <div className="relative z-10 pt-1">
-            <button
-              onClick={handleStartSearch}
-              className="btn btn-primary w-full text-sm font-bold !py-3.5 rounded-2xl shadow-lg shadow-primary/25 hover:shadow-primary/35 transition-all hover:-translate-y-0.5"
-            >
-              <CompassIcon className="size-4" />
-              <span>Find someone to talk to →</span>
-            </button>
-          </div>
-
-          {/* REAL ONLINE INDICATOR */}
-          <div className="relative z-10 flex items-center justify-center gap-2 text-xs text-base-content/60 pt-1">
-            <span className="size-2 rounded-full bg-[#22C55E]" />
-            <span className="font-medium">
-              {platformStats?.totalLearners ?? 10} registered learners in database
-            </span>
-          </div>
-        </div>
-      )}
+      </div>
     </div>
   );
 };

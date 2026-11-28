@@ -1,31 +1,22 @@
-import jwt from "jsonwebtoken";
 import User from "../models/User.js";
+import { verifyToken } from "../lib/auth.js";
 
 export const protectRoute = async (req, res, next) => {
   try {
-    const token = req.cookies.jwt;
-
-    if (!token) {
-      return res.status(401).json({ message: "Unauthorized - No token provided" });
+    const userId = verifyToken(req.cookies.jwt);
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
     }
 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET_KEY);
-
-    if (!decoded) {
-      return res.status(401).json({ message: "Unauthorized - Invalid token" });
-    }
-
-    const user = await User.findById(decoded.userId).select("-password");
-
+    const user = await User.findById(userId).select("-password");
     if (!user) {
-      return res.status(401).json({ message: "Unauthorized - User not found" });
+      return res.status(401).json({ message: "Unauthorized" });
     }
 
     req.user = user;
-
     next();
   } catch (error) {
-    console.log("Error in protectRoute middleware", error);
+    console.error("Error in protectRoute middleware:", error.message);
     res.status(500).json({ message: "Internal Server Error" });
   }
 };

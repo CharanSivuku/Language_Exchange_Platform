@@ -1,193 +1,85 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
-
-import HomePage from "./pages/HomePage.jsx";
-import LandingPage from "./pages/LandingPage.jsx";
-import SignUpPage from "./pages/SignUpPage.jsx";
-import LoginPage from "./pages/LoginPage.jsx";
-import NotificationsPage from "./pages/NotificationsPage.jsx";
-import CallPage from "./pages/CallPage.jsx";
-import ChatPage from "./pages/ChatPage.jsx";
-import OnboardingPage from "./pages/OnboardingPage.jsx";
-import RandomMatchPage from "./pages/RandomMatchPage.jsx";
-import ProfilePage from "./pages/ProfilePage.jsx";
-import MessagesPage from "./pages/MessagesPage.jsx";
-import ExplorePage from "./pages/ExplorePage.jsx";
-
 import { Toaster } from "react-hot-toast";
 
+import HomePage from "./pages/HomePage.jsx";
+import LoginPage from "./pages/LoginPage.jsx";
+import SignUpPage from "./pages/SignUpPage.jsx";
+import OnboardingPage from "./pages/OnboardingPage.jsx";
+import ExplorePage from "./pages/ExplorePage.jsx";
+import MessagesPage from "./pages/MessagesPage.jsx";
+import NotificationsPage from "./pages/NotificationsPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
+
+import Layout from "./components/Layout.jsx";
 import PageLoader from "./components/PageLoader.jsx";
 import useAuthUser from "./hooks/useAuthUser.js";
-import usePageTitle from "./hooks/usePageTitle.js";
-import Layout from "./components/Layout.jsx";
-import { useThemeStore } from "./store/useThemeStore.js";
+import useSocket from "./hooks/useSocket.jsx";
+
+// Chat and video pages pull in the large Stream SDKs, so they are loaded only when opened.
+const ChatPage = lazy(() => import("./pages/ChatPage.jsx"));
+const CallPage = lazy(() => import("./pages/CallPage.jsx"));
+const RandomMatchPage = lazy(() => import("./pages/RandomMatchPage.jsx"));
 
 const App = () => {
   const { isLoading, authUser } = useAuthUser();
-  const { theme } = useThemeStore();
-
-  // Dynamic Amazon-style page titles across all routes
-  usePageTitle();
-
   const isAuthenticated = Boolean(authUser);
-  const isOnboarded = authUser?.isOnboarded;
+  const isOnboarded = Boolean(authUser?.isOnboarded);
+
+  // Socket stays connected on every page (including calls) so presence and invites keep working.
+  useSocket(isOnboarded ? authUser._id : null);
 
   if (isLoading) return <PageLoader />;
 
+  // Pages for logged-in, onboarded users.
+  const protect = (element, { withLayout = true } = {}) => {
+    if (!isAuthenticated) return <Navigate to="/login" replace />;
+    if (!isOnboarded) return <Navigate to="/onboarding" replace />;
+    return withLayout ? <Layout>{element}</Layout> : element;
+  };
+
+  // Login / signup are only for logged-out users.
+  const publicOnly = (element) =>
+    isAuthenticated ? <Navigate to={isOnboarded ? "/" : "/onboarding"} replace /> : element;
+
   return (
-    <div className="min-h-screen" data-theme={theme}>
-      <Routes>
-        <Route
-          path="/"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <HomePage />
-              </Layout>
-            ) : !isAuthenticated ? (
-              <LandingPage />
-            ) : (
-              <Navigate to="/onboarding" />
-            )
-          }
-        />
-        <Route
-          path="/signup"
-          element={
-            !isAuthenticated ? <SignUpPage /> : <Navigate to={isOnboarded ? "/" : "/onboarding"} />
-          }
-        />
-        <Route
-          path="/login"
-          element={
-            !isAuthenticated ? <LoginPage /> : <Navigate to={isOnboarded ? "/" : "/onboarding"} />
-          }
-        />
-        <Route
-          path="/notifications"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <NotificationsPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/friends"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <MessagesPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/messages"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <MessagesPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/explore"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <ExplorePage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/match"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <RandomMatchPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/random"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <RandomMatchPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/profile"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={true}>
-                <ProfilePage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-        <Route
-          path="/call/:id"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <CallPage />
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-
-        <Route
-          path="/chat/:id"
-          element={
-            isAuthenticated && isOnboarded ? (
-              <Layout showSidebar={false}>
-                <ChatPage />
-              </Layout>
-            ) : (
-              <Navigate to={!isAuthenticated ? "/login" : "/onboarding"} />
-            )
-          }
-        />
-
-        <Route
-          path="/onboarding"
-          element={
-            isAuthenticated ? (
-              !isOnboarded ? (
-                <OnboardingPage />
+    <>
+      <Suspense fallback={<PageLoader />}>
+        <Routes>
+          <Route path="/login" element={publicOnly(<LoginPage />)} />
+          <Route path="/signup" element={publicOnly(<SignUpPage />)} />
+          <Route
+            path="/onboarding"
+            element={
+              !isAuthenticated ? (
+                <Navigate to="/login" replace />
+              ) : isOnboarded ? (
+                <Navigate to="/" replace />
               ) : (
-                <Navigate to="/" />
+                <OnboardingPage />
               )
-            ) : (
-              <Navigate to="/login" />
-            )
-          }
-        />
-      </Routes>
+            }
+          />
 
-      <Toaster />
-    </div>
+          <Route path="/" element={protect(<HomePage />)} />
+          <Route path="/explore" element={protect(<ExplorePage />)} />
+          <Route path="/messages" element={protect(<MessagesPage />)} />
+          <Route path="/notifications" element={protect(<NotificationsPage />)} />
+          <Route path="/match" element={protect(<RandomMatchPage />)} />
+          <Route path="/profile" element={protect(<ProfilePage />)} />
+          <Route path="/chat/:id" element={protect(<ChatPage />)} />
+          <Route path="/call/:id" element={protect(<CallPage />, { withLayout: false })} />
+
+          {/* Old links */}
+          <Route path="/friends" element={<Navigate to="/messages" replace />} />
+          <Route path="/random" element={<Navigate to="/match" replace />} />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+      </Suspense>
+
+      <Toaster position="top-center" toastOptions={{ className: "!bg-base-200 !text-base-content text-sm" }} />
+    </>
   );
 };
+
 export default App;

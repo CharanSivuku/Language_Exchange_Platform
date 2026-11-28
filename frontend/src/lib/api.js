@@ -1,92 +1,39 @@
 import { axiosInstance } from "./axios";
 
-export const signup = async (signupData) => {
-  const response = await axiosInstance.post("/auth/signup", signupData);
-  return response.data;
-};
+const get = (url) => axiosInstance.get(url).then((res) => res.data);
+const post = (url, body) => axiosInstance.post(url, body).then((res) => res.data);
+const put = (url, body) => axiosInstance.put(url, body).then((res) => res.data);
+const del = (url) => axiosInstance.delete(url).then((res) => res.data);
 
-export const login = async (loginData) => {
-  const response = await axiosInstance.post("/auth/login", loginData);
-  return response.data;
-};
+// Auth
+export const signup = (data) => post("/auth/signup", data);
+export const login = (data) => post("/auth/login", data);
+export const logout = () => post("/auth/logout");
+export const completeOnboarding = (data) => post("/auth/onboarding", data);
 
-export const logout = async () => {
-  const response = await axiosInstance.post("/auth/logout");
-  return response.data;
-};
-
+// Returns null instead of throwing when the user is not logged in.
 export const getAuthUser = async () => {
   try {
-    const res = await axiosInstance.get("/auth/me");
-    return res.data;
-  } catch (error) {
-    console.log("Error in getAuthUser:", error);
+    return await get("/auth/me");
+  } catch {
     return null;
   }
 };
 
-export const completeOnboarding = async (userData) => {
-  const response = await axiosInstance.post("/auth/onboarding", userData);
-  return response.data;
-};
+// Users & partners
+export const getRecommendedUsers = () => get("/users");
+export const getUserFriends = () => get("/users/friends");
+export const removeFriend = (friendId) => del(`/users/friends/${friendId}`);
+export const updateUserProfile = (data) => put("/users/profile", data);
 
-export async function getUserFriends() {
-  const response = await axiosInstance.get("/users/friends");
-  return response.data;
-}
+// Partner requests
+export const sendFriendRequest = (userId) => post(`/users/friend-request/${userId}`);
+export const acceptFriendRequest = (requestId) => put(`/users/friend-request/${requestId}/accept`);
+export const rejectFriendRequest = (requestId) => put(`/users/friend-request/${requestId}/reject`);
+export const getFriendRequests = () => get("/users/friend-requests");
+export const getOutgoingFriendReqs = () => get("/users/outgoing-friend-requests");
 
-export async function removeFriend(friendId) {
-  const response = await axiosInstance.delete(`/users/friends/${friendId}`);
-  return response.data;
-}
-
-export async function getRecommendedUsers() {
-  const response = await axiosInstance.get("/users");
-  return response.data;
-}
-
-export async function getOutgoingFriendReqs() {
-  const response = await axiosInstance.get("/users/outgoing-friend-requests");
-  return response.data;
-}
-
-export async function sendFriendRequest(userId) {
-  const response = await axiosInstance.post(`/users/friend-request/${userId}`);
-  return response.data;
-}
-
-export async function getFriendRequests() {
-  const response = await axiosInstance.get("/users/friend-requests");
-  return response.data;
-}
-
-export async function acceptFriendRequest(requestId) {
-  const response = await axiosInstance.put(`/users/friend-request/${requestId}/accept`);
-  return response.data;
-}
-
-export async function rejectFriendRequest(requestId) {
-  const response = await axiosInstance.put(`/users/friend-request/${requestId}/reject`);
-  return response.data;
-}
-
-export async function updateUserProfile(profileData) {
-  const response = await axiosInstance.put("/users/profile", profileData);
-  return response.data;
-}
-
-export async function getStreamToken() {
-  const response = await axiosInstance.get("/chat/token");
-  return response.data;
-}
-
-export async function getPlatformStats() {
-  const response = await axiosInstance.get("/users/stats");
-  return response.data;
-}
-
-export async function prepareChat(targetUserId) {
-  const response = await axiosInstance.post(`/chat/prepare/${targetUserId}`);
-  return response.data;
-}
-
+// Chat & video
+export const getStreamToken = () => get("/chat/token");
+export const prepareChat = (targetUserId) => post(`/chat/prepare/${targetUserId}`);
+export const startCall = (memberIds) => post("/chat/call", { memberIds });

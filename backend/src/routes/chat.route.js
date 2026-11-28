@@ -1,10 +1,13 @@
 import express from "express";
 import { protectRoute } from "../middleware/auth.middleware.js";
-import { getStreamToken, prepareChat } from "../controllers/chat.controller.js";
+import { getStreamToken, prepareChat, startCall } from "../controllers/chat.controller.js";
 
 const router = express.Router();
 
-router.get("/token", protectRoute, getStreamToken);
-router.post("/prepare/:targetUserId", protectRoute, prepareChat);
+router.use(protectRoute);
+
+router.get("/token", getStreamToken);
+router.post("/prepare/:targetUserId", prepareChat);
+router.post("/call", startCall);
 
 export default router;
