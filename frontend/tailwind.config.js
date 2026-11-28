@@ -1,7 +1,31 @@
 import daisyui from "daisyui";
 import daisyThemes from "daisyui/src/theming/themes.js";
 
-// "verba" is the app's default dark theme; the 32 built-in DaisyUI themes are also available.
+// "minimal" is the default light theme (inspired by the clean white/blue chat UI);
+// "verba" (custom dark) and the 32 built-in DaisyUI themes remain selectable in ThemeSelector.
+const minimalTheme = {
+  "color-scheme": "light",
+  primary: "#437fef",
+  "primary-content": "#ffffff",
+  secondary: "#098cf1",
+  "secondary-content": "#ffffff",
+  accent: "#06f63e",
+  "accent-content": "#000000",
+  neutral: "#404040",
+  "neutral-content": "#ffffff",
+  "base-100": "#ffffff",
+  "base-200": "#f7f7f7",
+  "base-300": "#cccccc",
+  "base-content": "#000000",
+  info: "#098cf1",
+  success: "#16a34a",
+  warning: "#f59e0b",
+  error: "#ef4444",
+  "--rounded-box": "1rem",
+  "--rounded-btn": "0.25rem",
+};
+
+// "verba" is the app's custom dark theme.
 const verbaTheme = {
   "color-scheme": "dark",
   primary: "#6d5dfb",
@@ -34,6 +58,6 @@ export default {
   },
   plugins: [daisyui],
   daisyui: {
-    themes: [{ verba: verbaTheme }, ...Object.keys(daisyThemes)],
+    themes: [{ minimal: minimalTheme }, { verba: verbaTheme }, ...Object.keys(daisyThemes)],
   },
 };

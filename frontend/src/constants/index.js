@@ -1,12 +1,12 @@
 // Theme names must match the list in tailwind.config.js.
 export const THEMES = [
-  "verba", "night", "dark", "light", "dim", "nord", "sunset", "business", "black", "luxury",
+  "minimal", "verba", "night", "dark", "light", "dim", "nord", "sunset", "business", "black", "luxury",
   "dracula", "coffee", "forest", "halloween", "synthwave", "aqua", "corporate", "winter", "emerald",
   "cupcake", "bumblebee", "retro", "cyberpunk", "valentine", "garden", "lofi", "pastel", "fantasy",
   "wireframe", "cmyk", "autumn", "acid", "lemonade",
 ];
 
-export const DEFAULT_THEME = "verba";
+export const DEFAULT_THEME = "minimal";
 
 export const LANGUAGES = [
   "English", "Telugu", "Hindi", "Spanish", "French", "German", "Mandarin", "Japanese", "Korean",
